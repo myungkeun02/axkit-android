@@ -90,6 +90,7 @@ private fun AutonomyRefreshPage(reload: suspend () -> Unit, content: @Composable
 @Composable
 fun AutonomyScreen(onClose: (() -> Unit)? = null) {
     val model = LocalModel.current
+    val canRevoke = model.capabilities.hasAction("autonomy", "revoke")
     var state by remember { mutableStateOf<Loadable<AutonomyView>>(Loadable.Loading) }
     var stopping by remember { mutableStateOf<AutonomyView.Rule?>(null) }
 
@@ -116,9 +117,10 @@ fun AutonomyScreen(onClose: (() -> Unit)? = null) {
                             CardRow(
                                 rule.label,
                                 listOfNotNull(rule.since?.let { "${Format.relative(it)}부터" }, rule.uses?.let { "${it}번 했어요" }).joinToString(" · "),
-                            ) {
-                                ActionButton("그만", kind = ActionKind.Danger, fullWidth = false, small = true) { stopping = rule }
-                            }
+                                trailing = if (canRevoke) {
+                                    { ActionButton("그만", kind = ActionKind.Danger, fullWidth = false, small = true) { stopping = rule } }
+                                } else null,
+                            )
                         }
                     }
                 }
@@ -176,6 +178,8 @@ fun AutonomyScreen(onClose: (() -> Unit)? = null) {
 @Composable
 fun ModelTiersScreen() {
     val model = LocalModel.current
+    val canPurpose = model.capabilities.hasAction("modeltiers", "purpose")
+    val canRank = model.capabilities.hasAction("modeltiers", "rank")
     var state by remember { mutableStateOf<Loadable<ModelTiersView>>(Loadable.Loading) }
     var reordering by remember { mutableStateOf(false) }
 
@@ -207,7 +211,9 @@ fun ModelTiersScreen() {
 
     Screen(
         "AI 등급과 용도", large = true,
-        trailing = { GlassButton(label = if (reordering) "완료" else "순서 바꾸기") { reordering = !reordering } },
+        trailing = if (canRank) {
+            { GlassButton(label = if (reordering) "완료" else "순서 바꾸기") { reordering = !reordering } }
+        } else null,
     ) {
         LoadableView(state, retry = { load() }) { data ->
             AutonomyRefreshPage({ load() }) {
@@ -229,7 +235,14 @@ fun ModelTiersScreen() {
                         CardHeader("용도별 등급")
                         CardList(data.purposes) { purpose ->
                             CardRow(purpose.label, purpose.calls7d?.let { "최근 7일 ${it}번" }) {
-                                TierMenu(data.tiers, purpose) { tier -> setPurpose(purpose, tier) }
+                                if (canPurpose) {
+                                    TierMenu(data.tiers, purpose) { tier -> setPurpose(purpose, tier) }
+                                } else {
+                                    Text(
+                                        data.tiers.firstOrNull { it.id == purpose.tier }?.label ?: purpose.tier,
+                                        style = AxType.subheadlineBold, color = Theme.ax.secondary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -245,7 +258,7 @@ fun ModelTiersScreen() {
                                     listOfNotNull(m.provider.ifEmpty { null }, if (off) "연결 안 됨" else null, m.note).joinToString(" · "),
                                     titleColor = if (off) Theme.ax.secondary else Theme.ax.label,
                                 ) {
-                                    if (reordering) {
+                                    if (canRank && reordering) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             TierArrowButton(SfIcons.of("chevron.up"), "${m.label} 위로", enabled = index > 0) { move(tier, index, index - 1) }
                                             TierArrowButton(SfIcons.of("chevron.down"), "${m.label} 아래로", enabled = index < tier.models.size - 1) { move(tier, index, index + 1) }

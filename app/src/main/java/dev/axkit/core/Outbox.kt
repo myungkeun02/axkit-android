@@ -45,6 +45,8 @@ data class FlushResult(
     val unauthorized: Boolean = false,
     /** Stopped on a passing problem; worth trying again after a wait. */
     val retryLater: Boolean = false,
+    /** Temporarily locked after repeated auth failures (423): keep the queue and pause sending. */
+    val locked: Boolean = false,
 )
 
 /** Messages typed while offline, kept on disk (not secret; no tokens) and sent in order once the Mac is back. */
@@ -129,7 +131,7 @@ class Outbox(private val file: File?, private val now: () -> Long = System::curr
      */
     suspend fun flush(send: suspend (PendingMessage) -> SendResult): FlushResult = flushLock.withLock {
         val sent = mutableListOf<String>(); val dropped = mutableListOf<String>(); val failed = mutableListOf<String>()
-        var unauthorized = false; var retryLater = false
+        var unauthorized = false; var locked = false; var retryLater = false
         val skip = HashSet<String>()
         while (true) {
             // Pick the next one under the lock, send without it, then write the outcome under it again.
@@ -150,6 +152,7 @@ class Outbox(private val file: File?, private val now: () -> Long = System::curr
             } catch (e: ApiError) {
                 when {
                     e is ApiError.Unauthorized -> { unauthorized = true; stop = true }
+                    e is ApiError.Locked -> { locked = true; stop = true }
                     e is ApiError.Offline -> { outcome = message.copy(attempts = message.attempts + 1); retryLater = true; stop = true }
                     e.isTransient -> {
                         val attempts = message.attempts + 1
@@ -171,7 +174,7 @@ class Outbox(private val file: File?, private val now: () -> Long = System::curr
             }
             if (stop) break
         }
-        FlushResult(sent, dropped, failed, lock.withLock { persist(); queue.count { it.state == "waiting" } }, unauthorized, retryLater)
+        FlushResult(sent, dropped, failed, lock.withLock { persist(); queue.count { it.state == "waiting" } }, unauthorized, retryLater, locked)
     }
 
     private suspend fun persist() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { persistNow() }

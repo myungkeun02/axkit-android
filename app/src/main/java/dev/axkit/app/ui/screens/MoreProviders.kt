@@ -77,11 +77,12 @@ fun ProvidersScreen() {
                         "비서가 쓸 AI를 연결해요. 여러 개를 연결하면 일에 맞게 골라 쓰고, 하나가 막히면 다른 걸 써요.",
                         style = AxType.subheadline, color = Theme.ax.secondary, modifier = Modifier.padding(horizontal = 4.dp),
                     )
+                    val canConnect = model.capabilities.has("ai-connect")
                     Panel {
                         CardList(data.providers) { p ->
                             val detail = listOfNotNull(p.detail ?: if (p.connected) "연결됨" else "연결 안 됨", if (p.kind == "subscription") "로그인은 맥에서 해요" else null).joinToString(" · ")
                             CardRow(p.label, detail = detail) {
-                                if (p.kind == "api_key") {
+                                if (p.kind == "api_key" && canConnect) {
                                     if (p.connected) ActionButton("끊기", kind = ActionKind.Danger, fullWidth = false, small = true) { disconnecting = p }
                                     else ActionButton("연결", kind = ActionKind.Primary, fullWidth = false, small = true) { connecting = p }
                                 } else {

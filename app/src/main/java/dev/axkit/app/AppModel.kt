@@ -44,6 +44,8 @@ sealed interface Connection {
     /** The stream just dropped and is coming back (a short wait); not yet worth a red "can't reach". */
     object Reconnecting : Connection
     data class Offline(val why: String) : Connection
+    /** Temporarily locked after repeated auth failures (423 JSON). */
+    object Locked : Connection
     object Unauthorized : Connection
 
     val label: String get() = when (this) {
@@ -52,6 +54,7 @@ sealed interface Connection {
         Live -> "연결됨"
         Reconnecting -> "다시 연결하는 중"
         is Offline -> "맥에 닿지 않아요"
+        Locked -> "잠시 잠겼어요"
         Unauthorized -> "다시 연결이 필요해요"
     }
 
@@ -344,6 +347,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
             }
             // A drop or two is shown in yellow; red only when it keeps failing.
             is StreamState.Waiting -> connection = if (state.attempt <= 2) Connection.Reconnecting else Connection.Offline("다시 연결할게요")
+            is StreamState.Locked -> connection = Connection.Locked
             StreamState.Unauthorized -> connection = Connection.Unauthorized
         }
     }
@@ -463,6 +467,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
     private fun handle(error: ApiError) {
         when (error) {
             ApiError.Unauthorized -> connection = Connection.Unauthorized
+            ApiError.Locked -> connection = Connection.Locked
             ApiError.Offline -> connection = Connection.Offline(error.friendlyMessage)
             else -> {}
         }
@@ -534,7 +539,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
 
     suspend fun flushOutbox() {
         val client = client ?: return
-        if (connection == Connection.Unauthorized) return
+        if (connection == Connection.Unauthorized || connection == Connection.Locked) return
         val result = outbox.flush { m ->
             val cardId = m.cardId
             if (cardId != null) sendQueuedAnswer(client, cardId, m.cardBody ?: kotlinx.serialization.json.JsonObject(emptyMap()))
@@ -558,6 +563,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
         if (result.dropped.isNotEmpty()) toast = "오래된 인증번호는 늦게 보내지 않았어요."
         if (result.failed.any { id -> all.any { it.id == id && it.cardId == null } }) toast = "보내지 못한 메시지가 있어요. 말풍선을 눌러 다시 보낼 수 있어요."
         if (result.unauthorized) connection = Connection.Unauthorized
+        if (result.locked) { connection = Connection.Locked; toast = ApiError.Locked.friendlyMessage }
         // Busy or unreachable for a moment: try again after a wait that grows (2, 4, 8 … 30 seconds).
         // Only while the app runs; in the background the worker tries again on its own schedule.
         if (result.retryLater && running) {

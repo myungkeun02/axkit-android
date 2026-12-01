@@ -55,6 +55,73 @@ class ApiClientTest {
         assertEquals(401, e.status)
     }
 
+    @Test fun ownJson423IsLockedButProxyHtmlIsNot(): Unit = runBlocking {
+        server.enqueue(json(423, """{"ok":false,"error":"locked"}"""))
+        val locked = failsWith<ApiError.Locked> { runBlocking { client().status() } }
+        assertEquals("인증 오류가 이어져 잠시 잠겼어요. 15분 뒤에 다시 시도하거나 설정에서 다시 연결해 주세요.", locked.friendlyMessage)
+        assertFalse(locked.isTransient)
+
+        server.enqueue(json(423, "<html>", "text/html"))
+        val proxy = failsWith<ApiError.Server> { runBlocking { client().status() } }
+        assertEquals(423, proxy.status)
+
+        server.enqueue(json(423, """{"ok":false,"error":"locked","message":"locked"}"""))
+        failsWith<ApiError.Locked> { runBlocking { client().dictate(byteArrayOf(1, 2, 3), "audio/mp4") } }
+
+        val link = PairingLink.parse("axkit://pair?u=${java.net.URLEncoder.encode(base, "UTF-8")}&n=dev&c=123456")
+        server.enqueue(json(423, """{"ok":false,"error":"locked"}"""))
+        val pairLocked = failsWith<ApiError.Locked> { runBlocking { ApiClient.pair(link) } }
+        assertEquals(ApiError.Locked, pairLocked)
+    }
+
+    @Test fun capabilitiesGuardActionsAndFeatures() {
+        val readOnly = ProtocolJson.decodeFromString(
+            Capabilities.serializer(),
+            """{"protocol":1,"features":["share"],"views":[{"name":"modeltiers","version":1,"actions":[]},{"name":"autonomy","version":1},{"name":"providers","version":1}]}""",
+        )
+        assertFalse(readOnly.hasAction("modeltiers", "purpose"))
+        assertFalse(readOnly.hasAction("modeltiers", "rank"))
+        assertFalse(readOnly.hasAction("autonomy", "revoke"))
+        assertFalse(readOnly.has("ai-connect"))
+
+        val writable = ProtocolJson.decodeFromString(
+            Capabilities.serializer(),
+            """{"protocol":1,"features":["ai-connect"],"views":[{"name":"modeltiers","version":1,"actions":["purpose","rank"]},{"name":"autonomy","version":1,"actions":["revoke"]}]}""",
+        )
+        assertTrue(writable.hasAction("modeltiers", "purpose"))
+        assertTrue(writable.hasAction("modeltiers", "rank"))
+        assertTrue(writable.hasAction("autonomy", "revoke"))
+        assertTrue(writable.has("ai-connect"))
+    }
+
+    @Test fun sharePercentEncodesNonAsciiChannel() = runBlocking {
+        server.enqueue(json(200, """{"ok":true,"seq":11}"""))
+        server.enqueue(json(200, """{"ok":true,"seq":12}"""))
+        client().share("hi".toByteArray(), "메모.txt", "text/plain", channel = "기획 팀")
+        val first = server.takeRequest()
+        assertEquals("%EA%B8%B0%ED%9A%8D%20%ED%8C%80", first.getHeader("x-channel"))
+        assertFalse(first.getHeader("x-channel")!!.contains("+"))
+
+        client().share("hi".toByteArray(), "메모.txt", "text/plain", channel = "dev")
+        assertEquals("dev", server.takeRequest().getHeader("x-channel"))
+    }
+
+    @Test fun outboxPausesOnLockedWithoutFailingMessages() = runBlocking {
+        val outbox = Outbox(file = null)
+        outbox.enqueue("first", "dev")
+        outbox.enqueue("second", "dev")
+        var calls = 0
+        val result = outbox.flush {
+            calls++
+            throw ApiError.Locked
+        }
+        assertTrue(result.locked)
+        assertFalse(result.unauthorized)
+        assertTrue(result.failed.isEmpty())
+        assertEquals(2, result.remaining)
+        assertEquals(1, calls)
+    }
+
     @Test fun viewUnwrapsDataAndGoneCard() = runBlocking {
         server.enqueue(json(200, """{"ok":true,"view":"today","version":1,"data":{"date":"2026-11-19","events":null,"todos":[],"pendingCards":2}}"""))
         val today = client().view(TodayView.serializer(), "today")

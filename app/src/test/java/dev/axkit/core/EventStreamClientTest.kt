@@ -56,4 +56,29 @@ class EventStreamClientTest {
         assertEquals(StreamState.Connecting, withTimeout(5_000) { states.receive() })
         assertEquals(StreamState.Unauthorized, withTimeout(5_000) { states.receive() })
     }
+
+    @Test fun ownJson423WaitsSafely60SecondsAndRetries() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(423).setHeader("Content-Type", "application/json").setBody("""{"ok":false,"error":"locked"}"""))
+        val states = Channel<StreamState>(Channel.UNLIMITED)
+        val client = EventStreamClient(api())
+        client.start(scope, lastSeq = { 0 }, onState = { states.send(it) }, onEvent = {})
+        assertEquals(StreamState.Connecting, withTimeout(5_000) { states.receive() })
+        assertEquals(StreamState.Locked(60L), withTimeout(5_000) { states.receive() })
+        client.stop()
+    }
+
+    @Test fun ownJson423RecoversAfterWait() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(423).setHeader("Content-Type", "application/json").setBody("""{"ok":false,"error":"locked"}"""))
+        server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(sse(9)).setSocketPolicy(SocketPolicy.KEEP_OPEN))
+        val states = Channel<StreamState>(Channel.UNLIMITED)
+        val got = Channel<Int>(Channel.UNLIMITED)
+        val client = EventStreamClient(api(), lockedWaitSec = 1L)
+        client.start(scope, lastSeq = { 8 }, onState = { states.send(it) }, onEvent = { got.send(it.seq) })
+        assertEquals(StreamState.Connecting, withTimeout(5_000) { states.receive() })
+        assertEquals(StreamState.Locked(1L), withTimeout(5_000) { states.receive() })
+        assertEquals(StreamState.Connecting, withTimeout(5_000) { states.receive() })
+        assertEquals(StreamState.Live, withTimeout(5_000) { states.receive() })
+        assertEquals(9, withTimeout(5_000) { got.receive() })
+        client.stop()
+    }
 }

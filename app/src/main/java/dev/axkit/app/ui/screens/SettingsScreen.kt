@@ -127,6 +127,9 @@ private fun SettingsContent(inSheet: Boolean, onClose: () -> Unit) {
                 if (connection is Connection.Offline) {
                     Text(connection.why + " 집 밖이라면 휴대폰의 Tailscale이 켜져 있는지 확인해 주세요.", style = AxType.footnote, color = Theme.ax.secondary)
                 }
+                if (connection == Connection.Locked) {
+                    Text(dev.axkit.core.ApiError.Locked.friendlyMessage, style = AxType.footnote, color = SystemColor.red)
+                }
                 if (connection == Connection.Unauthorized) {
                     Text("맥이 이 휴대폰을 더 이상 알지 못해요. 아래 '다른 맥에 연결'로 QR을 다시 찍어 주세요.", style = AxType.footnote, color = SystemColor.red)
                 }

@@ -604,6 +604,7 @@ private fun PendingBubble(m: dev.axkit.core.PendingMessage) {
         m.isFailed -> "${m.problem ?: "보내지 못했어요"} · 눌러서 다시 보내기"
         m.isSent -> null
         model.connection == Connection.Unauthorized -> "다시 연결하면 보낼게요"
+        model.connection == Connection.Locked -> "잠금이 풀리면 보낼게요"
         model.connection == Connection.Live && m.attempts > 0 -> "다시 보내는 중…"
         model.connection == Connection.Live -> "보내는 중…"
         else -> "맥이 연결되면 보낼게요"

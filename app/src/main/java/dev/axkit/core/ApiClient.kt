@@ -32,6 +32,8 @@ import kotlin.coroutines.resumeWithException
 sealed class ApiError(message: String) : Exception(message) {
     /** The Mac no longer knows this phone (401 JSON from the Mac itself). */
     object Unauthorized : ApiError("unauthorized")
+    /** Too many failed auth attempts temporarily locked this client (423 JSON from the Mac). */
+    object Locked : ApiError("locked")
     /** A card someone already answered (410 gone). */
     object Gone : ApiError("gone")
     object RateLimited : ApiError("rate")
@@ -48,6 +50,7 @@ sealed class ApiError(message: String) : Exception(message) {
     /** Very plain Korean for the screen (same words as iOS). */
     val friendlyMessage: String get() = when (this) {
         Unauthorized -> "맥과의 연결이 끊겼어요. 설정에서 다시 연결해 주세요."
+        Locked -> "인증 오류가 이어져 잠시 잠겼어요. 15분 뒤에 다시 시도하거나 설정에서 다시 연결해 주세요."
         Gone -> "이미 처리된 카드예요."
         RateLimited -> "잠깐 너무 많이 보냈어요. 조금 뒤에 다시 해 주세요."
         is WrongCode -> attemptsLeft?.let { "번호가 맞지 않아요. ${it}번 더 해 볼 수 있어요." } ?: "번호가 맞지 않아요."
@@ -107,7 +110,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
             if (link.accessClientId != null && link.accessClientSecret != null) {
                 builder.header("CF-Access-Client-Id", link.accessClientId).header("CF-Access-Client-Secret", link.accessClientSecret)
             }
-            val (status, body, _) = load(http, builder.build())
+            val (status, body, contentType) = load(http, builder.build())
             val parsed = runCatching { ProtocolJson.decodeFromString<PairResponse>(body) }.getOrNull()
             return when (status) {
                 200 -> {
@@ -118,6 +121,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
                 }
                 403 -> throw ApiError.WrongCode(parsed?.attemptsLeft)
                 410 -> throw ApiError.PairingExpired
+                423 -> if (isOwnJSON(contentType)) throw ApiError.Locked else throw ApiError.Server(status, parsed?.error)
                 429 -> throw ApiError.RateLimited
                 else -> throw ApiError.Server(status, parsed?.error)
             }
@@ -173,6 +177,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
             401 -> if (isOwnJSON(contentType)) ApiError.Unauthorized else ApiError.Server(status, error)
             404 -> ApiError.NotFound
             410 -> ApiError.Gone
+            423 -> if (isOwnJSON(contentType)) ApiError.Locked else ApiError.Server(status, error)
             429 -> ApiError.RateLimited
             400, 413 -> ApiError.BadRequest(error)
             else -> ApiError.Server(status, error)
@@ -272,7 +277,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
     /** §37: [channel] (a team or bot room) goes as `x-channel`, so the file lands in that room (`share-rooms`). */
     suspend fun share(bytes: ByteArray, name: String, contentType: String, channel: String? = null): SendResult {
         val builder = requestBuilder("share").header("X-File-Name", URLEncoder.encode(name, "UTF-8"))
-        if (!channel.isNullOrEmpty()) builder.header("x-channel", channel)
+        if (!channel.isNullOrEmpty()) builder.header("x-channel", URLEncoder.encode(channel, "UTF-8").replace("+", "%20"))
         val body = send(builder.post(bytes.toRequestBody(contentType.toMediaType())).build())
         return runCatching { ProtocolJson.decodeFromString<SendResult>(body) }.getOrElse { throw ApiError.Decoding }
     }
@@ -317,7 +322,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
         val obj = runCatching { ProtocolJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
         if (status in 200..299) return MacDictation.decode(obj)
         val message = MacDictation.decode(obj).message
-        if (message != null && status != 401) throw ApiError.Refused(message)
+        if (message != null && status != 401 && status != 423) throw ApiError.Refused(message)
         check(status, body, type)
         throw ApiError.Server(status, null)
     }

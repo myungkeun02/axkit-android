@@ -115,7 +115,7 @@ class RecordingQueue(val folder: File) {
                 save(null, current.id)
                 finished.add(current.id)
             } catch (e: ApiError) {
-                if (e.isTransient || e is ApiError.Unauthorized) break
+                if (e.isTransient || e is ApiError.Unauthorized || e is ApiError.Locked) break
                 val failed = current.copy(problem = e.friendlyMessage)
                 save(failed)
                 refused(failed)

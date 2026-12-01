@@ -54,12 +54,19 @@ sealed interface StreamState {
     object Live : StreamState
     /** `attempt` counts failures in a row since the last good connection (1 = it just dropped). */
     data class Waiting(val retryInSec: Long, val attempt: Int = 1) : StreamState
+    /** Temporarily locked after repeated auth failures (423 JSON); waits safely before trying again. */
+    data class Locked(val retryInSec: Long = EventStreamClient.LOCKED_WAIT_SEC) : StreamState
     /** The token no longer works; pair again. */
     object Unauthorized : StreamState
 }
 
 /** One SSE connection to `GET stream` while the app is in front; resumes with `Last-Event-ID` after a drop. */
-class EventStreamClient(private val client: ApiClient) {
+class EventStreamClient(private val client: ApiClient, private val lockedWaitSec: Long = LOCKED_WAIT_SEC) {
+    companion object {
+        /** Safe wait before retrying SSE after HTTP 423 Locked (avoids extending a lockout). */
+        const val LOCKED_WAIT_SEC = 60L
+    }
+
     private var job: Job? = null
     /** The open request, so stop() closes the socket at once (§3.1 allows only 3 streams per device). */
     @Volatile private var call: okhttp3.Call? = null
@@ -81,6 +88,7 @@ class EventStreamClient(private val client: ApiClient) {
             while (isActive) {
                 onState(StreamState.Connecting)
                 wake.tryReceive() // a wake-up from before this attempt is used up
+                var locked = false
                 try {
                     val c = http.newCall(client.streamRequest(lastSeq()))
                     call = c
@@ -89,6 +97,10 @@ class EventStreamClient(private val client: ApiClient) {
                         if (response.code == 401 && ApiClient.isOwnJSON(response.header("Content-Type"))) {
                             onState(StreamState.Unauthorized)
                             return@launch
+                        }
+                        if (response.code == 423 && ApiClient.isOwnJSON(response.header("Content-Type"))) {
+                            locked = true
+                            throw ApiError.Locked
                         }
                         if (response.code != 200) throw ApiError.Server(response.code, null)
                         // A good answer: the next drop starts again from a short wait, even if nothing arrived (a quiet room).
@@ -115,6 +127,11 @@ class EventStreamClient(private val client: ApiClient) {
                     call = null
                 }
                 if (!isActive) break
+                if (locked) {
+                    onState(StreamState.Locked(lockedWaitSec))
+                    kotlinx.coroutines.withTimeoutOrNull(lockedWaitSec * 1000) { wake.receive() }
+                    continue
+                }
                 failures++
                 val wait = backoff.fail()
                 onState(StreamState.Waiting(wait, failures))
