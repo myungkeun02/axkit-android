@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 
-enum class Tab { Home, Approvals, Docs, Calendar, More }
+enum class Tab { Home, Approvals, Docs, Calendar, Dev, More }
 
 sealed interface Connection {
     object Unpaired : Connection
@@ -84,6 +84,13 @@ class AppModel(private val context: Context, private val store: CredentialStore)
     var channels by mutableStateOf<dev.axkit.core.ChannelsView?>(null); private set
     var toast by mutableStateOf<String?>(null)
     var tab by mutableStateOf(Tab.Home)
+    /** The last `status` (server version, newest app build). */
+    var serverStatus by mutableStateOf<dev.axkit.core.ServerStatus?>(null); private set
+    /** 개발 탭 (devstudio v2); shown only when the Mac lists the `devstudio` view. */
+    val studio = DevStore(scope) { client }
+    /** Which 개발 pieces the Mac offers (null: no 개발 tab). */
+    val devFeatures: dev.axkit.core.DevFeatures? get() = dev.axkit.core.DevFeatures.of(capabilities)
+    val hasDev: Boolean get() = devFeatures != null
     /** A room the home tab should open (from a delegation line or a card). */
     var openRoom by mutableStateOf<String?>(null)
     /** True while a sideways drag (the bot sheet) is moving; card choices ignore touches then. */
@@ -271,6 +278,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
             capabilities = client.capabilities()
             basicsLoaded = true
             val status = client.status()
+            serverStatus = status
             // A server whose log started over (new install, wiped data): start the timeline over too, and the stream from 0.
             if (status.lastSeq < replaced.lastSeq) { resetTimeline(); stream?.reconnect() }
             assistantName = status.assistant.name
@@ -506,6 +514,7 @@ class AppModel(private val context: Context, private val store: CredentialStore)
         withContext(Dispatchers.IO) { timelineStore.clear() }
         connection = Connection.Unpaired
         capabilities = Capabilities()
+        studio.reset()
         Notifier.updateBadge(context, 0)
         WidgetStore.save(context, null)
     }
@@ -964,7 +973,9 @@ class AppModel(private val context: Context, private val store: CredentialStore)
     }
 
     /** A screen that needs the whole height (브라우저 화면) hides the floating tab bar, like iOS `.toolbar(.hidden, for: .tabBar)`. */
-    var hideTabBar by mutableStateOf(false)
+    val hideTabBar: Boolean get() = tabBarHiders > 0
+    /** How many screens on show asked for the whole height (counted: a pushed screen appears before the last one leaves). */
+    var tabBarHiders by mutableIntStateOf(0)
     /** Asks the home tab to push 팀 구조 (§24), e.g. from the chat card's "앱에서 고칠게요". */
     var openTeamPlan by mutableStateOf(false)
     /** Asks the home tab to slide the room list out. */

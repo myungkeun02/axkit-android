@@ -187,9 +187,10 @@ private fun SettingsContent(inSheet: Boolean, onClose: () -> Unit) {
                 KV("이름", credentials?.deviceName ?: "-"),
                 credentials?.let { KV("연결한 날", Format.relative(Instant.ofEpochMilli(it.pairedAt))) },
                 KV("비서 이름", model.assistantName),
-                KV("앱 버전", BuildConfig.VERSION_NAME),
+                KV("앱 버전", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"),
             ),
         )
+        if (model.isPaired) VersionsPanel()
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("다른 맥에 연결 (QR 다시 찍기)") { nav.push("pair") { PairView(isOnboarding = false) } }
@@ -242,4 +243,39 @@ private fun SettingsSpinnerButton(label: String, busy: Boolean, onClick: () -> U
             CircularProgressIndicator(Modifier.size(18.dp), color = Theme.ax.secondary, strokeWidth = 2.dp)
         }
     }
+}
+
+
+/**
+ * 앱 버전 추적: this build, the newest Android build the Mac knows of, the server's own version, and the app version
+ * each paired device last used (`views/devices`). Every request already says `X-App-Version` / `X-App-Platform`.
+ */
+@androidx.compose.runtime.Composable
+private fun VersionsPanel() {
+    val model = dev.axkit.app.LocalModel.current
+    val status = model.serverStatus
+    var devices by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<dev.axkit.core.DevicesView?>(null) }
+    androidx.compose.runtime.LaunchedEffect(model.client) {
+        val c = model.client ?: return@LaunchedEffect
+        if (model.capabilities.hasView("devices")) devices = runCatching { c.view(dev.axkit.core.DevicesView.serializer(), "devices") }.getOrNull()
+    }
+    val latest = status?.latestApp?.get("android")
+    val info = status?.info
+    val items = listOfNotNull(
+        KV("이 앱", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"),
+        latest?.let { l ->
+            val newer = (l.build?.toIntOrNull() ?: 0) > BuildConfig.VERSION_CODE
+            KV("최신 앱", listOfNotNull(l.version, l.build?.let { "($it)" }).joinToString(" ") + if (newer) " · 새 버전" else " · 최신", if (newer) dev.axkit.app.ui.design.SystemColor.orange else null)
+        },
+        info?.let { i -> KV("맥 서버", listOfNotNull(i.version, i.commit?.take(7)).joinToString(" · ").ifEmpty { "-" }) },
+        info?.committedAt?.let { d -> dev.axkit.core.ISODates.parse(d)?.let { KV("서버 커밋", Format.relative(it)) } },
+    )
+    if (latest != null || info != null) KVCard("버전", items)
+    val list = devices?.devices.orEmpty()
+    if (list.isNotEmpty()) KVCard("연결된 기기", list.map { d ->
+        KV(
+            d.name + if (d.current) " (이 기기)" else "",
+            listOfNotNull(d.platform, d.appVersion, d.lastSeenAt?.let { Format.relative(it) }).joinToString(" · ").ifEmpty { "-" },
+        )
+    })
 }

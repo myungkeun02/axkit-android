@@ -43,7 +43,8 @@ sealed class ApiError(message: String) : Exception(message) {
     data class BadRequest(val error: String?) : ApiError("bad")
     /** The Mac said why in plain words. */
     data class Refused(val text: String) : ApiError("refused")
-    data class Server(val status: Int, val error: String?) : ApiError("server $status")
+    /** [text]: the Mac's own sentence when it gave one (409 busy) — still retried by the outbox, shown as-is elsewhere. */
+    data class Server(val status: Int, val error: String?, val text: String? = null) : ApiError("server $status")
     object Offline : ApiError("offline")
     object Decoding : ApiError("decoding")
 
@@ -62,6 +63,9 @@ sealed class ApiError(message: String) : Exception(message) {
         Offline -> "맥에 닿지 않아요. 인터넷이나 Tailscale을 확인해 주세요."
         Decoding -> "맥이 보낸 내용을 읽지 못했어요."
     }
+
+    /** What to put on screen: the Mac's own sentence when it sent one, else [friendlyMessage]. */
+    val shown: String get() = (this as? Server)?.text?.takeIf { it.isNotEmpty() } ?: friendlyMessage
 
     /** Worth retrying later (outbox keeps the message). */
     val isTransient: Boolean get() = this is Offline || this is RateLimited || this is Server
@@ -89,6 +93,10 @@ data class EventsPage(val events: List<AppEvent>, val lastSeq: Int, val oldestSe
 /** Talks to `{baseUrl}/m/v1/app/…` with the device token. Stateless apart from the credentials. */
 class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = defaultHttp) {
     companion object {
+        /** 앱 버전 추적: `X-App-Version: <name>(<code>)` and `X-App-Platform: android` on every request (set once at start). */
+        @Volatile var appVersion: String? = null
+        const val PLATFORM = "android"
+
         val defaultHttp: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
@@ -154,6 +162,7 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
 
     fun authorize(builder: Request.Builder) {
         builder.header("Authorization", "Bearer ${credentials.token}")
+        appVersion?.let { builder.header("X-App-Version", it); builder.header("X-App-Platform", PLATFORM) }
         if (credentials.accessClientId != null && credentials.accessClientSecret != null) {
             builder.header("CF-Access-Client-Id", credentials.accessClientId)
             builder.header("CF-Access-Client-Secret", credentials.accessClientSecret)
@@ -172,7 +181,10 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
         val obj = runCatching { ProtocolJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
         val error = obj?.get("error")?.jsonPrimitive?.contentOrNull
         val message = obj?.get("message")?.jsonPrimitive?.contentOrNull
-        if (status == 400 && !message.isNullOrEmpty()) throw ApiError.Refused(message.take(200))
+        // §40: the Mac's own Korean sentence goes on screen as it is (too large, wrong type, not allowed). A 409 (busy) keeps
+        // being a Server error so the outbox still retries it, with the sentence alongside.
+        if (status in setOf(400, 403, 413, 415) && !message.isNullOrEmpty() && isOwnJSON(contentType)) throw ApiError.Refused(message.take(200))
+        if (status == 409 && !message.isNullOrEmpty() && isOwnJSON(contentType)) throw ApiError.Server(status, error, message.take(200))
         throw when (status) {
             401 -> if (isOwnJSON(contentType)) ApiError.Unauthorized else ApiError.Server(status, error)
             404 -> ApiError.NotFound
@@ -357,6 +369,40 @@ class ApiClient(val credentials: ServerCredentials, val http: OkHttpClient = def
     }
 
     private val downloadHttp: OkHttpClient by lazy { http.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(15, TimeUnit.MINUTES).build() }
+
+    // MARK: 개발 (devstudio v2)
+
+    /** `POST dev/attach`: raw bytes for the next send's `images` (≤ 12 MB). */
+    suspend fun devAttach(bytes: ByteArray, name: String, contentType: String): DevAttachResult {
+        val builder = requestBuilder("dev/attach").header("X-File-Name", URLEncoder.encode(name, "UTF-8"))
+        val body = send(builder.post(bytes.toRequestBody(contentType.toMediaType())).build())
+        val obj = runCatching { ProtocolJson.parseToJsonElement(body) as JsonObject }.getOrNull() ?: throw ApiError.Decoding
+        // `{id, url}` at the top, or inside `data` like the view actions.
+        val inner = (obj["data"] as? JsonObject)?.takeIf { it.containsKey("id") } ?: obj
+        return runCatching { ProtocolJson.decodeFromJsonElement(DevAttachResult.serializer(), inner) }.getOrElse { throw ApiError.Decoding }
+    }
+
+    /** `POST views/devstudio/<action>` → the action's `data` (`{sessionId, session, ...}`). */
+    suspend fun devAction(action: String, json: JsonObject): JsonObject {
+        val body = postRaw("views/devstudio/$action", json)
+        val obj = runCatching { ProtocolJson.parseToJsonElement(body) as JsonObject }.getOrNull() ?: return JsonObject(emptyMap())
+        return (obj["data"] as? JsonObject) ?: obj
+    }
+
+    fun devStreamRequest(session: String?, lastEventId: String?): Request {
+        val b = requestBuilder("dev/stream", if (session != null) mapOf("session" to session) else emptyMap()).header("Accept", "text/event-stream")
+        if (lastEventId != null) b.header("Last-Event-ID", lastEventId)
+        return b.get().build()
+    }
+
+    /** Headers the in-app web preview sends on its first page load (the server answers with its `ax_web` cookie). */
+    fun webHeaders(): Map<String, String> = buildMap {
+        put("Authorization", "Bearer ${credentials.token}")
+        if (credentials.accessClientId != null && credentials.accessClientSecret != null) {
+            put("CF-Access-Client-Id", credentials.accessClientId); put("CF-Access-Client-Secret", credentials.accessClientSecret)
+        }
+        appVersion?.let { put("X-App-Version", it); put("X-App-Platform", PLATFORM) }
+    }
 
     fun streamRequest(lastSeq: Int): Request = requestBuilder("stream")
         .header("Accept", "text/event-stream")

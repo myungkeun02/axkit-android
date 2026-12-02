@@ -462,4 +462,27 @@ data class ServerStatus(
     val serverTime: IsoInstant? = null,
     /** R10: the global stop switch. */
     val stopped: Boolean? = null,
-) { @Serializable data class Assistant(val name: String, val language: String? = null, val timezone: String? = null) }
+    /** 앱 버전 추적: the old string ("ax-kit") or, for apps that send `X-App-Platform`, `{version, commit, committedAt}`. */
+    val server: kotlinx.serialization.json.JsonElement? = null,
+    val serverInfo: ServerInfo? = null,
+    /** The newest build per platform the Mac knows of (`android`, `ios`, `macos`). */
+    val latestApp: Map<String, LatestApp> = emptyMap(),
+) {
+    @Serializable data class Assistant(val name: String, val language: String? = null, val timezone: String? = null)
+    @Serializable data class ServerInfo(val version: String? = null, val commit: String? = null, val committedAt: String? = null)
+    @Serializable data class LatestApp(val version: String? = null, val build: String? = null)
+
+    /** `serverInfo`, else `server` when it is the object form. */
+    val info: ServerInfo? get() = serverInfo ?: (server as? kotlinx.serialization.json.JsonObject)?.let {
+        runCatching { ProtocolJson.decodeFromJsonElement(ServerInfo.serializer(), it) }.getOrNull()
+    }
+}
+
+/** `GET views/devices`: this owner's paired devices with the app version each one last used. */
+@Serializable
+data class DevicesView(val devices: List<Device> = emptyList()) {
+    @Serializable data class Device(
+        val id: String, val name: String = "기기", val platform: String? = null, val appVersion: String? = null,
+        val lastSeenAt: IsoInstant? = null, val current: Boolean = false,
+    )
+}

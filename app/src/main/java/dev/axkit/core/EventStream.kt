@@ -65,6 +65,10 @@ class EventStreamClient(private val client: ApiClient, private val lockedWaitSec
     companion object {
         /** Safe wait before retrying SSE after HTTP 423 Locked (avoids extending a lockout). */
         const val LOCKED_WAIT_SEC = 60L
+
+        /** The wait after a 423: the Mac's Retry-After (seconds) plus a little, kept between 5 s and 15 min. */
+        fun lockedWait(retryAfter: String?, fallback: Long): Long =
+            retryAfter?.trim()?.toLongOrNull()?.let { (it + 1).coerceIn(5, 900) } ?: fallback
     }
 
     private var job: Job? = null
@@ -89,6 +93,7 @@ class EventStreamClient(private val client: ApiClient, private val lockedWaitSec
                 onState(StreamState.Connecting)
                 wake.tryReceive() // a wake-up from before this attempt is used up
                 var locked = false
+                var lockWait = lockedWaitSec
                 try {
                     val c = http.newCall(client.streamRequest(lastSeq()))
                     call = c
@@ -100,6 +105,8 @@ class EventStreamClient(private val client: ApiClient, private val lockedWaitSec
                         }
                         if (response.code == 423 && ApiClient.isOwnJSON(response.header("Content-Type"))) {
                             locked = true
+                            // §40: the Mac says how long the lock lasts (Retry-After / retryAfterSec); the token stays.
+                            lockWait = lockedWait(response.header("Retry-After"), lockedWaitSec)
                             throw ApiError.Locked
                         }
                         if (response.code != 200) throw ApiError.Server(response.code, null)
@@ -128,8 +135,8 @@ class EventStreamClient(private val client: ApiClient, private val lockedWaitSec
                 }
                 if (!isActive) break
                 if (locked) {
-                    onState(StreamState.Locked(lockedWaitSec))
-                    kotlinx.coroutines.withTimeoutOrNull(lockedWaitSec * 1000) { wake.receive() }
+                    onState(StreamState.Locked(lockWait))
+                    kotlinx.coroutines.withTimeoutOrNull(lockWait * 1000) { wake.receive() }
                     continue
                 }
                 failures++

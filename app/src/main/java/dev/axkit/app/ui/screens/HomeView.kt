@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -244,12 +244,9 @@ fun HomeRoomScreen(room: String) {
         nav.showRoom(target)
     }
     Column(Modifier.fillMaxSize().background(Theme.ax.page)) {
-        Box(Modifier.fillMaxWidth().background(Theme.ax.page).statusBarsPadding().height(56.dp).padding(horizontal = 12.dp)) {
-            Row(
-                Modifier.align(Alignment.CenterStart).clickable { nav.pop() }.padding(vertical = 8.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "뒤로", Modifier.size(20.dp), tint = Theme.ax.accent) }
-            Box(Modifier.align(Alignment.Center).padding(horizontal = 56.dp)) { RoomHeader(room) }
+        Row(Modifier.fillMaxWidth().background(Theme.ax.page).statusBarsPadding().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로") }
+            Box(Modifier.weight(1f).padding(end = 12.dp)) { RoomHeader(room) }
         }
         RecordingBar()
         ChatRoomView(room, Modifier.weight(1f))

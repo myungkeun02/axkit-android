@@ -3,6 +3,7 @@
 // Speaks ax-kit's docs/APP-PROTOCOL.md v1 plus the additions in PROTOCOL-REQUESTS.md (marked R1…R10).
 // No dependencies. Run: node dev/mock-server.mjs [--port 47790]
 // Pair: the app's "개발용 가짜 맥에 연결" button, or the printed axkit:// link (code 123456).
+import { devViews, handleDev, webCookieOk } from './devstudio-mock.mjs';
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
 import { readFileSync, statSync, createReadStream } from 'node:fs';
@@ -692,6 +693,8 @@ const capabilities = {
     { name: 'docgraph', version: 1, actions: [] }, { name: 'calendar', version: 1, actions: ['add'] }, { name: 'jobs', version: 1, actions: ['toggle'] },
     { name: 'spending', version: 1, actions: ['categorize', 'budget', 'add'] }, { name: 'usage', version: 1, actions: [] }, { name: 'providers', version: 1, actions: [] }, { name: 'autonomy', version: 1, actions: ['revoke'] }, { name: 'modeltiers', version: 1, actions: ['rank', 'purpose'] },
     { name: 'hardware', version: 1, actions: [] }, { name: 'recordings', version: 1, actions: [] }, { name: 'routines', version: 1, actions: ['toggle', 'remove'] }, { name: 'projects', version: 1, actions: ['save', 'refresh'] }, { name: 'team-plan', version: 1, actions: ['save', 'apply', 'decline'] }, { name: 'first-look', version: 1, actions: ['revise', 'apply', 'start'] }, { name: 'work', version: 1, actions: [] }, { name: 'people', version: 1, actions: ['edit'] }, { name: 'browser-live', version: 1, actions: ['start', 'tap', 'type', 'key', 'scroll', 'back', 'done'] }, { name: 'file-changes', version: 1, actions: [], ui: 'blocks', title: '파일 변경', icon: 'doc.badge.clock' }, { name: 'ways', version: 1, actions: [], ui: 'blocks', title: '알아 둔 사이트·방법', icon: 'globe' }, { name: 'parcel', version: 1, actions: [], title: '택배 조회', icon: 'shippingbox', ui: 'blocks' }, { name: 'drive', version: 1, actions: [], ui: 'blocks', title: '드라이브', icon: 'externaldrive' },
+    // 개발 탭 (devstudio v2, the same mock as ax-hq's ios/dev/devstudio-mock.mjs)
+    ...devViews,
   ],
 };
 
@@ -834,15 +837,43 @@ async function ingest(req, res) {
   return send(res, 200, { ok: true, stored: body.items.length });
 }
 
+// 앱 버전 추적: what each token last said in X-App-Version / X-App-Platform.
+const SERVER_INFO = { version: '0.9.0', commit: '7a28061', committedAt: '2026-12-02T14:00:00+09:00' };
+const LATEST_APP = { android: { version: '1.0.61', build: '61' }, ios: { version: '2.0', build: '14' } };
+const seenApps = new Map();
+function recordApp(req, token) {
+  const v = String(req.headers['x-app-version'] ?? '').trim();
+  const p = String(req.headers['x-app-platform'] ?? '').trim().toLowerCase();
+  const prev = seenApps.get(token) ?? {};
+  seenApps.set(token, { ...prev, ...(/^[0-9A-Za-z.+-]{1,24}(\([0-9A-Za-z.-]{1,24}\))?$/.test(v) ? { appVersion: v } : {}),
+    ...(['android', 'ios', 'macos'].includes(p) ? { platform: p } : {}), lastSeenAt: iso(now()) });
+}
+function devicesView(token) {
+  const rows = [...seenApps.entries()].map(([t, d], i) => ({ id: `d_${t.slice(5, 13)}`, name: d.platform === 'android' ? `안드로이드${i ? ` ${i + 1}` : ''}` : '아이폰',
+    ...(d.platform ? { platform: d.platform } : {}), ...(d.appVersion ? { appVersion: d.appVersion } : {}), lastSeenAt: d.lastSeenAt, current: t === token }));
+  rows.push({ id: 'local', name: '이 맥', platform: 'macos', appVersion: '0.1.50', lastSeenAt: iso(ago(3)), current: false });
+  return { devices: rows };
+}
+
 async function app(req, res, path, url) {
   const auth = req.headers.authorization ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  // the in-app web preview's subresources come with the ax_web cookie instead of Bearer
+  if (!token && path.startsWith('dev/web/') && webCookieOk(req, path)) {
+    if (await handleDev(req, res, path, url, { send, readBody, readJson })) return;
+  }
   // Tokens survive a mock restart: anything we could have issued ("mock-…") is accepted.
   if (!token || !(tokens.has(token) || token.startsWith('mock-'))) return send(res, 401, { ok: false });
   const m = req.method;
+  recordApp(req, token);
   if (m === 'GET' && path === 'capabilities') return send(res, 200, capabilities);
+  if (m === 'GET' && path === 'views/devices') return send(res, 200, { ok: true, view: 'devices', version: 1, data: devicesView(token) });
+  if (await handleDev(req, res, path, url, { send, readBody, readJson })) return;
   if (path.startsWith('browser-live/') || path.startsWith('views/browser-live')) { const handled = await browserLive(req, res, m, path); if (handled !== false) return; }
-  if (m === 'GET' && path === 'status') return send(res, 200, { ok: true, protocol: 1, assistant: { name: '비서', language: 'ko', timezone: 'Asia/Seoul' }, lastSeq: seq, serverTime: iso(now()), stopped: false });
+  if (m === 'GET' && path === 'status') {
+    const v2 = typeof req.headers['x-app-platform'] === 'string';
+    return send(res, 200, { ok: true, protocol: 1, server: v2 ? SERVER_INFO : 'ax-kit-mock', serverInfo: SERVER_INFO, latestApp: LATEST_APP, assistant: { name: '비서', language: 'ko', timezone: 'Asia/Seoul' }, lastSeq: seq, serverTime: iso(now()), stopped: false });
+  }
   if (m === 'GET' && path === 'me') return send(res, 200, { ok: true, deviceId: 'd_mock', name: '아이폰', rotatedAt: null, createdAt: iso(ago(60)) });
   if (m === 'POST' && path === 'unpair') { tokens.delete(token); return send(res, 200, { ok: true }); }
   if (m === 'GET' && path === 'events') {

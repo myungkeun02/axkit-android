@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.axkit.app.R
 
-/** The iOS system colours the app is drawn with (grouped page, white cards, the ax-kit blue accent). */
+/** The app's colours: a Material 3 tonal scheme around the ax-kit blue (page = surface container low, cards = lowest/container). */
 @Immutable
 data class AxColors(
     val accent: Color,
@@ -33,12 +33,36 @@ data class AxColors(
 )
 
 val LightAx = AxColors(
-    accent = Color(0xFF2F6BFF), page = Color(0xFFF2F2F7), card = Color(0xFFFFFFFF), label = Color(0xFF000000),
-    secondary = Color(0x993C3C43), tertiary = Color(0x4D3C3C43), separator = Color(0x4A3C3C43), fill = Color(0x14767680), dark = false,
+    accent = Color(0xFF2F6BFF), page = Color(0xFFF4F3FA), card = Color(0xFFFFFFFF), label = Color(0xFF1A1B21),
+    secondary = Color(0xFF44464F), tertiary = Color(0xFF8F909A), separator = Color(0xFFC5C6D0), fill = Color(0xFFE8E7EF), dark = false,
 )
 val DarkAx = AxColors(
-    accent = Color(0xFF7AA2FF), page = Color(0xFF000000), card = Color(0xFF1C1C1E), label = Color(0xFFFFFFFF),
-    secondary = Color(0x99EBEBF5), tertiary = Color(0x4DEBEBF5), separator = Color(0x99545458), fill = Color(0x3D767680), dark = true,
+    accent = Color(0xFF8FAEFF), page = Color(0xFF121318), card = Color(0xFF1E1F25), label = Color(0xFFE3E1E9),
+    secondary = Color(0xFFC5C6D0), tertiary = Color(0xFF8F909A), separator = Color(0xFF44464F), fill = Color(0xFF292A2F), dark = true,
+)
+
+/** Material 3 roles from the same blue (what Material Theme Builder makes from #2F6BFF), so M3 components match the app. */
+private val LightScheme = lightColorScheme(
+    primary = LightAx.accent, onPrimary = Color.White, primaryContainer = Color(0xFFDBE1FF), onPrimaryContainer = Color(0xFF00174B),
+    secondary = Color(0xFF595E72), onSecondary = Color.White, secondaryContainer = Color(0xFFDDE1F9), onSecondaryContainer = Color(0xFF161B2C),
+    tertiary = Color(0xFF735471), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFD6F9), onTertiaryContainer = Color(0xFF2B122B),
+    error = Color(0xFFBA1A1A), errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+    background = LightAx.page, onBackground = LightAx.label, surface = LightAx.page, onSurface = LightAx.label,
+    surfaceVariant = Color(0xFFE1E2EC), onSurfaceVariant = LightAx.secondary, outline = Color(0xFF757780), outlineVariant = LightAx.separator,
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF4F3FA), surfaceContainer = Color(0xFFEEEDF4),
+    surfaceContainerHigh = Color(0xFFE8E7EF), surfaceContainerHighest = Color(0xFFE3E1E9),
+    inverseSurface = Color(0xFF2F3036), inverseOnSurface = Color(0xFFF1F0F7), inversePrimary = Color(0xFFB4C5FF),
+)
+private val DarkScheme = darkColorScheme(
+    primary = DarkAx.accent, onPrimary = Color(0xFF002A78), primaryContainer = Color(0xFF1A3E9E), onPrimaryContainer = Color(0xFFDBE1FF),
+    secondary = Color(0xFFC1C5DD), onSecondary = Color(0xFF2B3042), secondaryContainer = Color(0xFF41465A), onSecondaryContainer = Color(0xFFDDE1F9),
+    tertiary = Color(0xFFE2BBDC), onTertiary = Color(0xFF422741), tertiaryContainer = Color(0xFF5A3D58), onTertiaryContainer = Color(0xFFFFD6F9),
+    error = Color(0xFFFFB4AB), errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+    background = DarkAx.page, onBackground = DarkAx.label, surface = DarkAx.page, onSurface = DarkAx.label,
+    surfaceVariant = Color(0xFF44464F), onSurfaceVariant = DarkAx.secondary, outline = DarkAx.tertiary, outlineVariant = DarkAx.separator,
+    surfaceContainerLowest = Color(0xFF0D0E13), surfaceContainerLow = Color(0xFF1A1B21), surfaceContainer = Color(0xFF1E1F25),
+    surfaceContainerHigh = Color(0xFF292A2F), surfaceContainerHighest = Color(0xFF34343A),
+    inverseSurface = Color(0xFFE3E1E9), inverseOnSurface = Color(0xFF2F3036), inversePrimary = LightAx.accent,
 )
 
 val LocalAx = staticCompositionLocalOf { LightAx }
@@ -78,7 +102,7 @@ object AxType {
 }
 
 object Theme {
-    val corner = 20.dp
+    val corner = 16.dp
     val ax: AxColors @Composable get() = LocalAx.current
     /** The owner's own lines: a light tint, so the bots' words stay in front. */
     val ownerBubble: Color @Composable get() = LocalAx.current.accent.copy(alpha = 0.14f)
@@ -102,8 +126,7 @@ object Theme {
 fun AxTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val ax = if (dark) DarkAx else LightAx
-    val scheme = if (dark) darkColorScheme(primary = ax.accent, background = ax.page, surface = ax.card, onSurface = ax.label, onBackground = ax.label, surfaceContainer = ax.card)
-    else lightColorScheme(primary = ax.accent, background = ax.page, surface = ax.card, onSurface = ax.label, onBackground = ax.label, surfaceContainer = ax.card)
+    val scheme = if (dark) DarkScheme else LightScheme
     val t = Typography(
         bodyLarge = AxType.body, bodyMedium = AxType.subheadline, bodySmall = AxType.footnote,
         titleLarge = AxType.title3, titleMedium = AxType.headline, titleSmall = AxType.subheadlineBold,

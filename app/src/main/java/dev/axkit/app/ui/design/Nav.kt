@@ -22,7 +22,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -76,8 +77,8 @@ fun NavHost(nav: NavStack, root: @Composable () -> Unit) {
 }
 
 /**
- * iOS navigation bar. `large` = big bold title under the bar (tab roots); otherwise a centred inline title with a back
- * chevron when something is under it on the stack.
+ * Material 3 top app bar. `large` = a tab root: the title in big type under the bar; otherwise a small bar with a back
+ * arrow (when something is under it on the stack) and the title beside it.
  */
 @Composable
 fun AxTopBar(
@@ -91,30 +92,19 @@ fun AxTopBar(
     val nav = LocalNav.current
     val back = showBack ?: nav.routes.isNotEmpty()
     Column(Modifier.fillMaxWidth().background(Theme.ax.page).statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp)) {
-            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
-                if (back) {
-                    Row(
-                        Modifier.clickable { onBack?.invoke() ?: nav.pop() }.padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "뒤로", Modifier.size(20.dp), tint = Theme.ax.accent)
-                    }
-                }
-                leading?.invoke(this)
-            }
-            if (!large) {
-                Text(
-                    title, style = AxType.headline, color = Theme.ax.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(horizontal = 72.dp),
-                )
-            }
-            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                trailing?.invoke(this)
-            }
+        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (back) IconButton(onClick = { onBack?.invoke() ?: nav.pop() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로") }
+            else if (leading == null) Spacer(Modifier.width(12.dp))
+            leading?.invoke(this)
+            if (!large) Text(
+                title, style = AxType.title3, color = Theme.ax.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = if (back || leading != null) 4.dp else 0.dp),
+            ) else Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { trailing?.invoke(this) }
+            Spacer(Modifier.width(4.dp))
         }
         if (large) {
-            Text(title, style = AxType.largeTitle, color = Theme.ax.label, modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp))
+            Text(title, style = AxType.title, color = Theme.ax.label, modifier = Modifier.padding(start = 16.dp, top = 0.dp, bottom = 10.dp))
         }
     }
 }
@@ -139,14 +129,13 @@ fun Screen(
     }
 }
 
-/** iOS sheet: a large card from the bottom with its own small bar (title + 닫기/완료). */
+/** A Material 3 bottom sheet, nearly full height, with its own small bar (title + 닫기/완료). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AxSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = state, containerColor = Theme.ax.page,
-        dragHandle = { Box(Modifier.padding(top = 6.dp).size(width = 36.dp, height = 5.dp).background(Theme.ax.tertiary, androidx.compose.foundation.shape.CircleShape)) },
     ) {
         val nav = remember { NavStack() }
         CompositionLocalProvider(LocalNav provides nav) {
@@ -165,14 +154,12 @@ fun SheetBar(title: String, leading: (@Composable RowScope.() -> Unit)? = null, 
     }
 }
 
-/** A plain text button in a bar ("닫기", "완료", "추가"). */
+/** A Material 3 text button in a bar ("닫기", "완료", "추가"). */
 @Composable
 fun BarButton(label: String, bold: Boolean = false, enabled: Boolean = true, color: androidx.compose.ui.graphics.Color? = null, onClick: () -> Unit) {
-    Text(
-        label, style = if (bold) AxType.bodyBold else AxType.body,
-        color = if (enabled) (color ?: Theme.ax.accent) else Theme.ax.tertiary,
-        modifier = Modifier.clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp, horizontal = 4.dp),
-    )
+    androidx.compose.material3.TextButton(onClick = onClick, enabled = enabled) {
+        Text(label, style = if (bold) AxType.subheadlineBold else AxType.subheadline, color = if (enabled) (color ?: Theme.ax.accent) else Theme.ax.tertiary)
+    }
 }
 
 @Composable

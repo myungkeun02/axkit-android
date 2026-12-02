@@ -25,6 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -80,6 +85,7 @@ fun RootView() {
                                 Tab.Approvals -> ApprovalsView()
                                 Tab.Docs -> DocsView()
                                 Tab.Calendar -> CalendarScreen()
+                                Tab.Dev -> DevListScreen()
                                 Tab.More -> MoreView()
                             }
                         }
@@ -104,54 +110,37 @@ fun RootView() {
 
 private data class TabItem(val tab: Tab, val label: String, val icon: ImageVector)
 
-private val tabItems = listOf(
-    TabItem(Tab.Home, "홈", Icons.Rounded.Forum),
-    TabItem(Tab.Approvals, "결재", Icons.Rounded.Verified),
-    TabItem(Tab.Docs, "문서", Icons.Rounded.Description),
-    TabItem(Tab.Calendar, "캘린더", Icons.Rounded.CalendarMonth),
-    TabItem(Tab.More, "더보기", Icons.Rounded.MoreHoriz),
-)
+/** Five places, like the ax-v2 app: with the Mac's 개발 view, 개발 takes 문서's place (문서 moves to 더보기). */
+@Composable
+private fun tabItems(): List<TabItem> {
+    val model = LocalModel.current
+    return listOf(
+        TabItem(Tab.Home, "홈", Icons.Rounded.Forum),
+        TabItem(Tab.Approvals, "결재", Icons.Rounded.Verified),
+        if (model.hasDev) TabItem(Tab.Dev, "개발", Icons.Rounded.Code) else TabItem(Tab.Docs, "문서", Icons.Rounded.Description),
+        TabItem(Tab.Calendar, "캘린더", Icons.Rounded.CalendarMonth),
+        TabItem(Tab.More, "더보기", Icons.Rounded.MoreHoriz),
+    )
+}
 
-/** The floating rounded tab bar of iOS 26: five items, the chosen one on a soft grey pill, a red number on 결재. */
+/** Material 3 navigation bar: a number on 결재 for open cards, on 개발 for sessions at work. */
 @Composable
 fun TabBar(modifier: Modifier = Modifier) {
     val model = LocalModel.current
     val count = model.openCardCount
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 6.dp)) {
-        Row(
-            Modifier.fillMaxWidth().height(64.dp)
-                .shadow(14.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.1f), spotColor = Color.Black.copy(alpha = 0.16f))
-                .clip(RoundedCornerShape(32.dp))
-                .background(Theme.ax.card.copy(alpha = 0.97f))
-                .border(0.5.dp, Theme.ax.separator.copy(alpha = 0.35f), RoundedCornerShape(32.dp))
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (item in tabItems) {
-                val selected = model.tab == item.tab
-                Box(
-                    Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(28.dp))
-                        .background(if (selected) Theme.ax.fill else Color.Transparent)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                            if (model.tab == item.tab) TabStacks.stacks.getValue(item.tab).popToRoot() else model.tab = item.tab
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box {
-                            Icon(item.icon, item.label, Modifier.size(26.dp), tint = if (selected) Theme.ax.accent else Theme.ax.label)
-                            if (item.tab == Tab.Approvals && count > 0) {
-                                Box(
-                                    Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp).widthIn(min = 18.dp).height(18.dp)
-                                        .clip(CircleShape).background(SystemColor.red).padding(horizontal = 5.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text("$count", style = AxType.caption2, color = Color.White) }
-                            }
-                        }
-                        Text(item.label, style = AxType.caption2, color = if (selected) Theme.ax.accent else Theme.ax.label)
-                    }
-                }
-            }
+    val running = if (model.hasDev) model.studio.running.size else 0
+    NavigationBar(modifier.fillMaxWidth()) {
+        for (item in tabItems()) {
+            val selected = model.tab == item.tab || (item.tab == Tab.More && model.tab == Tab.Docs && model.hasDev)
+            val badge = when (item.tab) { Tab.Approvals -> count; Tab.Dev -> running; else -> 0 }
+            NavigationBarItem(
+                selected = selected,
+                onClick = { if (model.tab == item.tab) TabStacks.stacks.getValue(item.tab).popToRoot() else model.tab = item.tab },
+                icon = {
+                    BadgedBox(badge = { if (badge > 0) Badge { Text("$badge") } }) { Icon(item.icon, null) }
+                },
+                label = { Text(item.label, style = AxType.caption) },
+            )
         }
     }
 }

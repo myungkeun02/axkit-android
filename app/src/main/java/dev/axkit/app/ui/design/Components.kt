@@ -62,9 +62,9 @@ import dev.axkit.core.friendly
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// Shared building blocks, same look as the iOS app's Theme.swift.
+// Shared building blocks (Material 3): the same information as the iOS app, drawn the Android way.
 
-/** The one card used everywhere: white, rounded, on the grey page. */
+/** The one card used everywhere: a Material 3 filled card on the page. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, padding: Dp = 18.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -154,12 +154,16 @@ fun Page(modifier: Modifier = Modifier, top: Dp = 16.dp, content: @Composable Co
 enum class ActionKind { Primary, Secondary, Danger }
 
 @Composable
-fun ActionKind.foreground(): Color = when (this) { ActionKind.Primary -> Color.White; ActionKind.Secondary -> Theme.ax.accent; ActionKind.Danger -> SystemColor.red }
+fun ActionKind.foreground(): Color = when (this) {
+    ActionKind.Primary -> androidx.compose.material3.MaterialTheme.colorScheme.onPrimary
+    ActionKind.Secondary -> androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer
+    ActionKind.Danger -> androidx.compose.material3.MaterialTheme.colorScheme.onErrorContainer
+}
 @Composable
 fun ActionKind.background(): Color = when (this) {
-    ActionKind.Primary -> Theme.ax.accent
-    ActionKind.Secondary -> Theme.ax.accent.copy(alpha = 0.12f)
-    ActionKind.Danger -> SystemColor.red.copy(alpha = 0.1f)
+    ActionKind.Primary -> androidx.compose.material3.MaterialTheme.colorScheme.primary
+    ActionKind.Secondary -> androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer
+    ActionKind.Danger -> androidx.compose.material3.MaterialTheme.colorScheme.errorContainer
 }
 
 @Composable
@@ -177,7 +181,7 @@ fun ActionButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val model = LocalModel.current
-    val shape = RoundedCornerShape(if (small) 10.dp else 12.dp)
+    val shape = CircleShape
     Row(
         modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
@@ -187,12 +191,12 @@ fun ActionButton(
             .clickable(enabled = enabled, role = Role.Button, interactionSource = interaction, indication = null) {
                 if (!(safe && model.isSwiping)) onClick()
             }
-            .padding(horizontal = if (small) 12.dp else 16.dp, vertical = if (small) 7.dp else 13.dp),
-        horizontalArrangement = if (fullWidth) Arrangement.Start else Arrangement.Center,
+            .padding(horizontal = if (small) 14.dp else 24.dp, vertical = if (small) 8.dp else 13.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, Modifier.size(if (small) 16.dp else 18.dp), tint = kind.foreground()); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = if (small) AxType.subheadlineBold else AxType.bodyBold, color = kind.foreground())
+        Text(label, style = if (small) AxType.footnoteBold else AxType.subheadlineBold, color = kind.foreground())
     }
 }
 
@@ -270,13 +274,10 @@ fun KVCard(title: String, items: List<KV>) {
     }
 }
 
-/** iOS-style switch (green when on). */
+/** Material 3 switch. */
 @Composable
 fun AxSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Switch(
-        checked = checked, onCheckedChange = onChange, enabled = enabled,
-        colors = SwitchDefaults.colors(checkedTrackColor = SystemColor.green, checkedThumbColor = Color.White, uncheckedTrackColor = Theme.ax.fill, uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent),
-    )
+    Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
 }
 
 /** Grey caption above a group of rows (iOS list section header). */
@@ -285,40 +286,40 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(text, style = AxType.footnote, color = Theme.ax.secondary, modifier = modifier.padding(start = 16.dp, top = 8.dp))
 }
 
-/** A floating rounded "glass" button for the top bar ("오늘", "자동 승인", "찾기"). */
+/** A Material 3 tonal button for the top bar ("오늘", "자동 승인", "찾기"): an icon button, or a pill with a label. */
 @Composable
 fun GlassButton(modifier: Modifier = Modifier, label: String? = null, icon: ImageVector? = null, badge: Boolean = false, onClick: () -> Unit) {
     Box(modifier) {
         Row(
             Modifier
-                .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
                 .clip(CircleShape)
-                .background(Theme.ax.card.copy(alpha = 0.96f))
-                .border(0.5.dp, Theme.ax.separator.copy(alpha = 0.4f), CircleShape)
+                .background(if (label != null) androidx.compose.material3.MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                 .clickable(onClick = onClick)
-                .height(44.dp)
-                .widthIn(min = 44.dp)
-                .padding(horizontal = if (label != null) 16.dp else 10.dp),
+                .height(40.dp)
+                .widthIn(min = 40.dp)
+                .padding(horizontal = if (label != null) 16.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
         ) {
-            if (icon != null) Icon(icon, label, Modifier.size(22.dp), tint = Theme.ax.label)
+            val fg = if (label != null) androidx.compose.material3.MaterialTheme.colorScheme.onSecondaryContainer else androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+            if (icon != null) Icon(icon, label, Modifier.size(24.dp), tint = fg)
             if (icon != null && label != null) Spacer(Modifier.width(6.dp))
-            if (label != null) Text(label, style = AxType.body, color = Theme.ax.label)
+            if (label != null) Text(label, style = AxType.subheadlineBold, color = fg)
         }
         if (badge) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).size(10.dp).clip(CircleShape).background(SystemColor.red))
     }
 }
 
-/** Toast pill at the top; goes away by itself. */
+/** A Material 3 snackbar-style note at the top; goes away by itself. */
 @Composable
 fun ToastHost(text: String?, onDone: () -> Unit) {
     LaunchedEffect(text) { if (text != null) { delay(2800); onDone() } }
     AnimatedVisibility(text != null, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
         Box(Modifier.fillMaxWidth().padding(top = 8.dp, start = 24.dp, end = 24.dp), contentAlignment = Alignment.TopCenter) {
             Text(
-                text ?: "", style = AxType.subheadlineBold, color = Theme.ax.label,
-                modifier = Modifier.shadow(10.dp, CircleShape).clip(CircleShape).background(Theme.ax.card).clickable { onDone() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                text ?: "", style = AxType.subheadline, color = androidx.compose.material3.MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier.shadow(6.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))
+                    .background(androidx.compose.material3.MaterialTheme.colorScheme.inverseSurface).clickable { onDone() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
     }

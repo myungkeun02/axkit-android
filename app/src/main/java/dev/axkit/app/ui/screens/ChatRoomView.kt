@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.selected
@@ -127,8 +128,8 @@ private object IntroMark { override fun toString() = "intro" }
 private object ActivityMark { override fun toString() = "activity" }
 private object ReadMark { override fun toString() = "read-line" }
 
-/** Height of the floating tab bar drawn over every tab (RootView.TabBar): 64 + 6 + 6. */
-private val TabBarHeight = 76.dp
+/** Height of the Material 3 navigation bar drawn over every tab (RootView.TabBar), above the system navigation bar. */
+private val TabBarHeight = 80.dp
 
 /** One room: the main chat ("") or a bot's channel. Same look everywhere: a group chat laid out by RoomFeed. */
 @Composable
@@ -526,6 +527,34 @@ private fun AttachButton(room: String) {
             }
         }
     }
+    // 사진 찍기: the camera writes into the app's own cache (shared through the FileProvider), then it goes like a picked photo.
+    var shot by remember { mutableStateOf<android.net.Uri?>(null) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = shot ?: return@rememberLauncherForActivityResult
+        if (!ok) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            } ?: return@launch
+            val (out, type) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PhotoForSending.make(bytes) }
+            model.sendFile(out, "사진-${System.currentTimeMillis() / 1000}.jpg", type, room)
+        }
+    }
+    fun openCamera() {
+        val dir = java.io.File(context.cacheDir, "ax-files").apply { mkdirs() }
+        val file = java.io.File(dir, "camera-${System.currentTimeMillis()}.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        shot = uri
+        runCatching { camera.launch(uri) }.onFailure { model.toast = "카메라를 열지 못했어요." }
+    }
+    // The app declares CAMERA (for the QR), so Android wants it granted before another app's camera may be used too.
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera() else model.toast = "카메라 권한이 있어야 사진을 찍을 수 있어요."
+    }
+    fun takePhoto() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openCamera()
+        else cameraPermission.launch(android.Manifest.permission.CAMERA)
+    }
     Box {
         Box(
             Modifier.padding(bottom = 4.dp).size(36.dp).clip(CircleShape).clickable { menu = true }
@@ -539,6 +568,10 @@ private fun AttachButton(room: String) {
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text("사진 보내기", style = AxType.body) }, leadingIcon = { Icon(Icons.Rounded.Image, null) },
                 onClick = { menu = false; photos.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("사진 찍기", style = AxType.body) }, leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) },
+                onClick = { menu = false; takePhoto() },
             )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text("파일 보내기", style = AxType.body) }, leadingIcon = { Icon(Icons.Rounded.Description, null) },

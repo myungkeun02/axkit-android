@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -202,7 +202,7 @@ private fun PairBackBar(inSheet: Boolean, onBack: () -> Unit) {
             Modifier.align(Alignment.CenterStart).clickable(onClick = onBack).padding(vertical = 8.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "뒤로", Modifier.size(20.dp), tint = Theme.ax.accent)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", Modifier.size(20.dp), tint = Theme.ax.accent)
         }
     }
 }

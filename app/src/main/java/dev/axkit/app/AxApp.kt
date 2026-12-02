@@ -10,6 +10,7 @@ class AxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        dev.axkit.core.ApiClient.appVersion = "${BuildConfig.VERSION_NAME}(${BuildConfig.VERSION_CODE})"
         model = AppModel(this, KeystoreCredentialStore(this))
         Notifier.ensureChannel(this)
         if (model.isPaired) CatchUpWorker.schedule(this)

@@ -70,6 +70,10 @@ fun MoreView() {
                         Chevron()
                     }
                 }
+                // With the 개발 tab in the bar, 문서 moves here (the bar holds five).
+                MoreMenu("자료", listOf(
+                    if (model.hasDev) MoreItem("문서", "doc.text") { DocsView() } else null,
+                ))
                 MoreMenu("녹음", listOf(
                     if (model.recordingFeature) MoreItem("녹음해서 회의록 만들기", "waveform") { RecordingsScreen() } else null,
                 ))
@@ -112,6 +116,7 @@ fun MoreView() {
 fun MoreScreen(name: String) {
     when (name) {
         "settings" -> SettingsScreen()
+        "docs" -> DocsView()
         "recordings" -> RecordingsScreen()
         "autonomy" -> AutonomyScreen()
         "routines" -> RoutinesScreen()

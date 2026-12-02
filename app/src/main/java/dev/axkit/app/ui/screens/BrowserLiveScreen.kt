@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.automirrored.rounded.KeyboardTab
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -123,7 +123,7 @@ fun BrowserLiveScreen() {
     val client = model.client
 
     // The whole height is the page: no floating tab bar here.
-    DisposableEffect(Unit) { model.hideTabBar = true; onDispose { model.hideTabBar = false } }
+    DisposableEffect(Unit) { model.tabBarHiders++; onDispose { model.tabBarHiders-- } }
 
     fun applyState(s: BrowserLiveState) {
         state = s.copy(idleClosesAt = s.idleClosesAt ?: state?.idleClosesAt)
@@ -273,7 +273,7 @@ fun BrowserLiveScreen() {
                 // Controls: back · type · enter · delete · next field · up · down.
                 Row(Modifier.fillMaxWidth().background(Theme.ax.card).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val on = phase == LivePhase.Live
-                    LiveControl(Icons.AutoMirrored.Rounded.ArrowBackIos, "뒤로", on, Modifier.weight(1f)) { act("back") }
+                    LiveControl(Icons.AutoMirrored.Rounded.ArrowBack, "뒤로", on, Modifier.weight(1f)) { act("back") }
                     LiveControl(Icons.Rounded.Keyboard, "글자 쓰기", on, Modifier.weight(1f)) { showTyping = true }
                     LiveControl(Icons.AutoMirrored.Rounded.KeyboardReturn, "엔터", on, Modifier.weight(1f)) { act("key", buildJsonObject { put("name", JsonPrimitive("Enter")) }) }
                     LiveControl(Icons.Rounded.Backspace, "지우기", on, Modifier.weight(1f)) { act("key", buildJsonObject { put("name", JsonPrimitive("Backspace")) }) }

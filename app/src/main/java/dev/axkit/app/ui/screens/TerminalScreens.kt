@@ -261,7 +261,7 @@ private val TerminalTabBarHeight = 76.dp
 fun TerminalScreen(host: SSHHost, store: TerminalStore) {
     // Like iOS: the terminal takes the whole height, no floating tab bar.
     val axModel = dev.axkit.app.LocalModel.current
-    androidx.compose.runtime.DisposableEffect(Unit) { axModel.hideTabBar = true; onDispose { axModel.hideTabBar = false } }
+    androidx.compose.runtime.DisposableEffect(Unit) { axModel.tabBarHiders++; onDispose { axModel.tabBarHiders-- } }
     val context = LocalContext.current
     val session = remember(host.id) { TerminalSession(host, store) }
     val modifiers = remember { RowModifiers() }
